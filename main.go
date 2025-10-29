@@ -806,18 +806,23 @@ func formatNormalBalance(normal corev1.DebitOrCredit, balance *corev1.Balance) s
 
 func inferExponent(balance *corev1.Balance) int {
 	if balance == nil {
-		return 2
+		return fractionalDigits(nil)
+	}
+	settled := balance.GetSettled()
+	if settled == nil {
+		return fractionalDigits(nil)
 	}
 	candidates := []*typev1.Money{
-		balance.GetSettled().GetDrBalance(),
-		balance.GetSettled().GetCrBalance(),
+		settled.GetDrBalance(),
+		settled.GetCrBalance(),
 	}
 	for _, m := range candidates {
-		if m != nil && m.GetExponent() >= 0 {
-			return int(m.GetExponent())
+		if m == nil {
+			continue
 		}
+		return fractionalDigits(m)
 	}
-	return 2
+	return fractionalDigits(nil)
 }
 
 func moneyToRat(m *typev1.Money) *big.Rat {
@@ -834,28 +839,34 @@ func moneyToRat(m *typev1.Money) *big.Rat {
 	}
 
 	exp := int(m.GetExponent())
-	switch {
-	case exp > 0:
-		denom := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(exp)), nil)
+	if exp < 0 {
+		denom := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(-exp)), nil)
 		return new(big.Rat).SetFrac(coeff, denom)
-	case exp < 0:
-		mult := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(-exp)), nil)
-		num := new(big.Int).Mul(coeff, mult)
-		return new(big.Rat).SetInt(num)
-	default:
-		return new(big.Rat).SetInt(coeff)
 	}
+	if exp > 0 {
+		mult := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(exp)), nil)
+		coeff.Mul(coeff, mult)
+	}
+	return new(big.Rat).SetInt(coeff)
 }
 
 func formatMoney(m *typev1.Money) string {
 	if m == nil {
 		return "0.00"
 	}
+	return moneyToRat(m).FloatString(fractionalDigits(m))
+}
+
+func fractionalDigits(m *typev1.Money) int {
+	const defaultDigits = 2
+	if m == nil {
+		return defaultDigits
+	}
 	exp := int(m.GetExponent())
 	if exp < 0 {
-		exp = 2
+		return -exp
 	}
-	return moneyToRat(m).FloatString(exp)
+	return defaultDigits
 }
 
 func coalesceTime(ts ...*timestamppb.Timestamp) time.Time {
